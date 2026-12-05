@@ -1,6 +1,6 @@
 /* 오프라인에서도 열리게 앱 파일을 저장해 둔다.
    먼저 인터넷에서 최신 파일을 받고, 안 되면 저장해 둔 파일을 쓴다. */
-const CACHE = 'reading-log-v1';
+const CACHE = 'reading-log-v2';
 const SHELL = ['./', './index.html', './styles.css', './db.js', './features.js', './app.js', './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
 
 self.addEventListener('install', (e) => {

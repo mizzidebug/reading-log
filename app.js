@@ -1,6 +1,6 @@
 /* 독서등 — 나만의 독서 기록 */
 
-const APP_VERSION = '0.1.0';
+const APP_VERSION = '0.1.1';
 const S = { books: [], sessions: [], quotes: [] };
 
 /* ───────── 작은 도구들 ───────── */
@@ -40,11 +40,14 @@ const I = {
   right: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5l7 7-7 7"/></svg>',
   download: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v12M7 10l5 5 5-5M5 21h14"/></svg>',
   share: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M5 13v8h14v-8"/></svg>',
-  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>'
+  check: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10"/></svg>',
+  more: '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="5" cy="12" r="1.3"/><circle cx="12" cy="12" r="1.3"/><circle cx="19" cy="12" r="1.3"/></svg>'
 };
 
 /* ───────── 데이터 도우미 ───────── */
 const getBook = (id) => S.books.find((b) => b.id === id);
+// 삭제한 책에서 남긴 문구는 저장해 둔 제목·저자를 쓴다
+const quoteBook = (q) => getBook(q.bookId) || (q.bookTitle ? { title: q.bookTitle, author: q.bookAuthor || '' } : null);
 const bookSessions = (id) => S.sessions.filter((s) => s.bookId === id).sort((a, b) => (b.date + b.createdAt).localeCompare(a.date + a.createdAt));
 const bookQuotes = (id) => S.quotes.filter((q) => q.bookId === id).sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
 const sessionPages = (s) => (s.endPage != null && s.startPage != null ? Math.max(0, s.endPage - s.startPage) : 0);
@@ -113,7 +116,7 @@ function go(hash, replace) {
   if (replace) { history.replaceState(null, '', hash); render(); } else location.hash = hash;
 }
 function quoteCardHtml(q, opts = {}) {
-  const book = getBook(q.bookId);
+  const book = quoteBook(q);
   const src = [opts.showBook && book ? `『${esc(book.title)}』` : '', q.page ? `${esc(q.page)}쪽` : '', q.tags && q.tags.length ? q.tags.map((t) => `<span class="tag" style="white-space:nowrap">#${esc(t)}</span>`).join(' ') : '']
     .filter(Boolean).join(' · ');
   return `<li class="quote-card">
@@ -179,7 +182,7 @@ function viewHome() {
     const favs = S.quotes.filter((q) => q.fav);
     const pool = favs.length >= 3 ? favs : S.quotes;
     const q = pool[(hashStr(t) + ui.dailyOffset) % pool.length];
-    const b = getBook(q.bookId);
+    const b = quoteBook(q);
     dailyHtml = `<section class="daily" aria-label="오늘의 문구">
       <div class="row between"><p class="lab">오늘의 문구</p>${pool.length > 1 ? '<button class="btn small" data-act="nextDaily" style="min-height:32px">다른 문구</button>' : ''}</div>
       <p class="q">“${esc(q.text)}”</p>
@@ -226,7 +229,7 @@ function viewHome() {
 function viewLibrary() {
   const year = String(new Date().getFullYear());
   const doneThisYear = S.books.filter((b) => b.status === 'done' && (b.endDate || '').startsWith(year)).length;
-  const filters = [['all', '전체'], ['reading', '읽는 중'], ['done', '완독'], ['want', '읽고 싶음']];
+  const filters = [['all', '전체'], ['reading', '읽는 중'], ['done', '완독'], ['want', '읽고 싶음'], ['stopped', '중단']];
   const list = S.books
     .filter((b) => ui.libFilter === 'all' || b.status === ui.libFilter)
     .sort((a, b) => lastActivity(b).localeCompare(lastActivity(a)));
@@ -238,10 +241,11 @@ function viewLibrary() {
   return `
   <header class="row between"><h1 class="title">서재</h1><p class="muted" style="margin:0;font-size:13px">올해 완독 <strong style="color:var(--accent)">${doneThisYear}</strong>권</p></header>
   <a class="search" href="#/book/new" style="text-decoration:none;color:var(--faint)">${I.search}<span style="font-size:15px">새 책 추가 — 제목으로 검색</span></a>
-  <div class="segment" style="grid-template-columns:repeat(4,minmax(0,1fr))" role="group" aria-label="읽기 상태">
+  <div class="chips" role="group" aria-label="읽기 상태">
     ${filters.map(([id, label]) => {
       const n = id === 'all' ? S.books.length : S.books.filter((b) => b.status === id).length;
-      return `<button data-act="libFilter" data-id="${id}" aria-pressed="${ui.libFilter === id}">${label} ${n}</button>`;
+      if (id === 'stopped' && !n && ui.libFilter !== 'stopped') return '';
+      return `<button class="chip" data-act="libFilter" data-id="${id}" aria-pressed="${ui.libFilter === id}">${label} ${n}</button>`;
     }).join('')}
   </div>
   ${list.length ? `<div class="book-grid">${list.map((b) => `<a href="#/book/${esc(b.id)}">${coverHtml(b, '')}<span class="bt ellipsis">${esc(b.title)}</span>${meta(b)}</a>`).join('')}</div>`
@@ -382,7 +386,7 @@ function viewBook([id]) {
   const quoteHtml = quotes.length ? `<ul class="stack" style="list-style:none;margin:0;padding:0">${quotes.map((q) => quoteCardHtml(q)).join('')}</ul>` : '<div class="empty">아직 저장한 문구가 없어요.</div>';
 
   return `
-  <div class="top-nav"><a class="icon-btn plain" href="#/library" aria-label="서재로">${I.back}</a><a class="icon-btn plain" href="#/book/new?edit=${esc(id)}" aria-label="책 정보 수정">${I.edit}</a></div>
+  <div class="top-nav"><a class="icon-btn plain" href="#/library" aria-label="서재로">${I.back}</a><div class="row" style="gap:0"><a class="icon-btn plain" href="#/book/new?edit=${esc(id)}" aria-label="책 정보 수정">${I.edit}</a><button class="icon-btn plain" data-act="bookMenu" data-id="${esc(id)}" aria-label="책 관리 메뉴 (중단·삭제)">${I.more}</button></div></div>
   <section class="row" style="align-items:flex-end;gap:16px">${coverHtml(b, 'lg')}
     <div class="stack" style="gap:6px;min-width:0"><span class="pill">${STATUS[b.status]}${b.status === 'done' && b.rating ? ' · ★ ' + b.rating : ''}</span>
     <h1 class="serif" style="font-size:22px;line-height:1.35;color:var(--cream)">${esc(b.title)}</h1>
@@ -404,7 +408,32 @@ function viewBook([id]) {
     <button data-act="bookTab" data-id="log" aria-pressed="${ui.bookTab === 'log'}">독서 기록 ${sessions.length}</button>
     <button data-act="bookTab" data-id="quotes" aria-pressed="${ui.bookTab === 'quotes'}">문구 ${quotes.length}</button>
   </div>
-  ${ui.bookTab === 'log' ? logHtml : quoteHtml}`;
+  ${ui.bookTab === 'log' ? logHtml : quoteHtml}
+  <button class="btn block" data-act="bookMenu" data-id="${esc(id)}" style="margin-top:12px;color:var(--muted);border-style:dashed">${b.status === 'stopped' ? '다시 읽기 · 서재에서 삭제' : '그만 읽기 · 서재에서 삭제'}</button>`;
+}
+
+/* 책 관리 메뉴: 수정 / 중단·다시 읽기 / 삭제 */
+function bookMenu(id) {
+  const b = getBook(id);
+  if (!b) return;
+  const canStop = b.status === 'reading' || b.status === 'want';
+  openSheet(`<h2 class="ellipsis">『${esc(b.title)}』</h2>
+    <a class="btn block" href="#/book/new?edit=${esc(id)}">${I.edit}책 정보 수정</a>
+    ${canStop ? `<button class="btn block" data-act="stopBook" data-id="${esc(id)}">읽기 중단 <span class="small muted">(기록은 남기고 '중단'에 보관)</span></button>` : ''}
+    ${b.status === 'stopped' ? `<button class="btn block" data-act="resumeBook" data-id="${esc(id)}">다시 읽기</button>` : ''}
+    <button class="btn danger block" data-act="deleteBook" data-id="${esc(id)}">${I.trash}서재에서 삭제</button>
+    <button class="btn block" data-act="closeSheet" style="border:0">닫기</button>`);
+}
+function askDeleteBook(id) {
+  const b = getBook(id);
+  if (!b) return;
+  const sn = S.sessions.filter((s) => s.bookId === id).length;
+  const qn = S.quotes.filter((q) => q.bookId === id).length;
+  openSheet(`<h2>이 책을 삭제할까요?</h2>
+    <p class="small muted" style="margin:0;line-height:1.7">『${esc(b.title)}』을(를) 서재에서 지워요.${sn ? ` 독서 기록 ${sn}개` : ''}${qn ? `${sn ? '와' : ''} 문구 ${qn}개` : ''}${sn || qn ? '도 함께 지워지고, ' : ' '}되돌릴 수 없어요.</p>
+    ${qn ? `<label class="card row" style="padding:12px 14px;cursor:pointer"><input type="checkbox" id="keep-quotes" style="width:20px;height:20px;accent-color:#F0A44B"><span class="grow small">좋았던 문구 ${qn}개는 문구 모음에 남기기</span></label>` : ''}
+    ${b.status === 'reading' || b.status === 'want' ? `<p class="small muted" style="margin:0;line-height:1.6">기록을 남겨 두고 싶다면 삭제 대신 <button class="btn small" data-act="stopBook" data-id="${esc(id)}" style="min-height:30px">읽기 중단</button>을 쓸 수 있어요.</p>` : ''}
+    <div class="grid2"><button class="btn" data-act="closeSheet">취소</button><button class="btn danger" data-act="deleteBookDo" data-id="${esc(id)}">${I.trash}삭제</button></div>`);
 }
 
 /* ───────── 기록하기 ───────── */
@@ -651,7 +680,7 @@ function filteredQuotes() {
     .filter((x) => !f.tag || (x.tags || []).includes(f.tag))
     .filter((x) => {
       if (!q) return true;
-      const b = getBook(x.bookId);
+      const b = quoteBook(x);
       return [x.text, x.thought, b && b.title, b && b.author, tagsText(x.tags)].join(' ').toLowerCase().includes(q.replace(/^#/, ''));
     })
     .sort((a, b) => (b.createdAt || '').localeCompare(a.createdAt || ''));
@@ -693,13 +722,13 @@ function editQuote(id) {
       <div class="field"><label for="eq-page">쪽수</label><input class="input" id="eq-page" type="number" inputmode="numeric" value="${esc(q.page ?? '')}"></div>
       <div class="field"><label for="eq-tags">태그</label><input class="input" id="eq-tags" value="${esc(tagsText(q.tags))}" placeholder="#태그"></div>
     </div>
-    <div class="field"><label for="eq-book">책</label><select class="select" id="eq-book">${bookOptions(q.bookId)}</select></div>
+    <div class="field"><label for="eq-book">책</label><select class="select" id="eq-book">${getBook(q.bookId) ? '' : `<option value="" selected>${q.bookTitle ? '삭제한 책: ' + esc(q.bookTitle) : '책 없음'}</option>`}${bookOptions(q.bookId)}</select></div>
     <div class="field"><label for="eq-thought">내 생각</label><textarea class="textarea" id="eq-thought" rows="2">${esc(q.thought || '')}</textarea></div>
     <div class="btn-row"><button class="btn danger" data-act="deleteQuote" data-id="${esc(id)}">삭제</button><button class="btn primary" id="eq-save">저장하기</button></div>`, (sheet) => {
     $('#eq-save', sheet).addEventListener('click', async () => {
       const text = $('#eq-text').value.trim();
       if (!text) { toast('문구가 비어 있어요'); return; }
-      Object.assign(q, { text, page: num($('#eq-page').value), tags: parseTags($('#eq-tags').value), bookId: $('#eq-book').value, thought: $('#eq-thought').value.trim() });
+      Object.assign(q, { text, page: num($('#eq-page').value), tags: parseTags($('#eq-tags').value), bookId: $('#eq-book').value || q.bookId || null, thought: $('#eq-thought').value.trim() });
       await DB.put('quotes', q);
       closeSheet(); toast('저장했어요'); render();
     });
@@ -733,7 +762,7 @@ function viewCard([id]) {
   };
 }
 function cardOptions(q) {
-  const b = getBook(q.bookId);
+  const b = quoteBook(q);
   return { ...ui.card, text: q.text, book: b ? b.title : '', author: b ? b.author : '', page: q.page, date: q.date };
 }
 async function drawCard(q) {
@@ -916,17 +945,44 @@ const ACT = {
     toast('완독을 축하해요! 별점과 한줄평을 남겨 보세요');
     go('#/book/new?edit=' + b.id);
   },
-  async deleteBook(el) {
+  bookMenu(el) { bookMenu(el.dataset.id); },
+  deleteBook(el) { askDeleteBook(el.dataset.id); },
+  async stopBook(el) {
+    const b = getBook(el.dataset.id);
+    b.status = 'stopped';
+    await DB.put('books', b);
+    closeSheet();
+    toast("읽기를 중단했어요. 서재의 '중단'에 보관돼요");
+    render();
+  },
+  async resumeBook(el) {
+    const b = getBook(el.dataset.id);
+    b.status = 'reading'; b.endDate = '';
+    await DB.put('books', b);
+    closeSheet();
+    toast('다시 읽는 중으로 옮겼어요');
+    render();
+  },
+  async deleteBookDo(el) {
     const id = el.dataset.id;
     const b = getBook(id);
-    if (!confirm(`『${b.title}』과 이 책의 기록·문구를 모두 지울까요? 되돌릴 수 없어요.`)) return;
+    const keep = !!($('#keep-quotes') && $('#keep-quotes').checked);
     for (const s of S.sessions.filter((x) => x.bookId === id)) await DB.del('sessions', s.id);
-    for (const q of S.quotes.filter((x) => x.bookId === id)) await DB.del('quotes', q.id);
+    for (const q of S.quotes.filter((x) => x.bookId === id)) {
+      if (keep) {
+        // 책은 지워도 문구는 남긴다: 책 제목·저자를 문구에 적어 둔다
+        Object.assign(q, { bookId: null, sessionId: null, bookTitle: b.title, bookAuthor: b.author || '' });
+        await DB.put('quotes', q);
+      } else {
+        await DB.del('quotes', q.id);
+      }
+    }
     await DB.del('books', id);
     S.sessions = S.sessions.filter((x) => x.bookId !== id);
-    S.quotes = S.quotes.filter((x) => x.bookId !== id);
+    if (!keep) S.quotes = S.quotes.filter((x) => x.bookId !== id);
     S.books = S.books.filter((x) => x.id !== id);
-    toast('삭제했어요');
+    closeSheet();
+    toast(keep ? '책을 지웠어요. 문구는 문구 모음에 남겨 뒀어요' : '서재에서 지웠어요');
     go('#/library', true);
   },
   async fav(el) {
